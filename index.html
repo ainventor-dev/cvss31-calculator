@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="x-dns-prefetch-control" content="off">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CVSS v3.1 Base Score Calculator — AInventor</title>
+<style>
+  :root{
+    --bg:#0a0a0a;--panel:#141414;--fg:#e8e8e8;--dim:#9a9a9a;--accent:#b3ff1a;--border:#282828;
+    --none:#999;--low:#7fc4ff;--med:#ffd23f;--high:#ff8c3a;--crit:#ff4d5e;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:15px;line-height:1.5}
+  .wrap{max-width:820px;margin:0 auto;padding:24px 16px 48px}
+  h1{font-size:1.32rem;margin:0 0 4px;color:var(--accent);letter-spacing:.04em}
+  .sub{color:var(--dim);font-size:.85rem;margin:0 0 20px}
+  fieldset{border:1px solid var(--border);border-radius:8px;padding:12px 14px;margin:0 0 14px;background:var(--panel)}
+  legend{color:var(--accent);font-size:.76rem;padding:0 6px;text-transform:uppercase;letter-spacing:.08em}
+  .row{display:flex;flex-wrap:wrap;gap:10px 14px}
+  .field{display:flex;flex-direction:column;gap:4px;min-width:160px;flex:1 1 160px}
+  label{font-size:.74rem;color:var(--dim);text-transform:uppercase;letter-spacing:.05em}
+  select,input,textarea{background:#0d0d0d;color:var(--fg);border:1px solid var(--border);border-radius:5px;
+    padding:8px 10px;font:inherit;font-size:.88rem;width:100%}
+  select{cursor:pointer}
+  select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  .scorebox{background:linear-gradient(135deg,#111,#0a0a0a);border:1px solid var(--border);
+    border-radius:10px;padding:18px 22px;margin:0 0 18px;display:flex;flex-wrap:wrap;
+    gap:14px 26px;align-items:center}
+  .score{display:flex;align-items:baseline;gap:10px}
+  .score .num{font-size:2.6rem;font-weight:700;line-height:1}
+  .band{font-size:.8rem;text-transform:uppercase;letter-spacing:.1em;padding:3px 9px;
+    border-radius:4px;border:1px solid}
+  .band.none{color:var(--none);border-color:var(--none)}
+  .band.low{color:var(--low);border-color:var(--low)}
+  .band.med{color:var(--med);border-color:var(--med)}
+  .band.high{color:var(--high);border-color:var(--high)}
+  .band.crit{color:var(--crit);border-color:var(--crit)}
+  .vec{font-size:.82rem;color:var(--dim);word-break:break-all;flex:1 1 100%}
+  .vec code{color:var(--fg);background:#000;padding:2px 6px;border-radius:3px;border:1px solid var(--border)}
+  .vector-entry{margin-bottom:14px}
+  .vector-entry input{margin-top:4px}
+  .hint,.error,.copy-status{font-size:.8rem;margin:4px 0 0}
+  .hint,.copy-status{color:var(--dim)}
+  .error{color:#ff9aa6}
+  [aria-invalid="true"]{border-color:#ff9aa6}
+  .copy-actions{display:flex;flex-wrap:wrap;gap:8px}
+  .copy{background:var(--accent);color:#000;border:0;border-radius:5px;
+    padding:8px 16px;font:inherit;font-weight:700;cursor:pointer;transition:background .15s}
+  .copy:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+  .copy.secondary{background:#222;color:var(--fg)}
+  .copy-status,.manual-copy{flex-basis:100%}
+  .manual-copy textarea{margin-top:4px;resize:vertical}
+  .note{color:var(--dim);font-size:.73rem;margin:18px 0 0}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>CVSS v3.1 Base Score Calculator</h1>
+  <p class="sub">Calculations run offline. Your vectors stay in this browser tab.</p>
+
+  <div class="vector-entry">
+    <label for="vectorInput">Paste a CVSS v3.1 base vector</label>
+    <input id="vectorInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"
+      aria-describedby="vectorHint vectorError">
+    <p class="hint" id="vectorHint">Include all eight base metrics. The CVSS:3.1/ prefix is optional.</p>
+    <p class="error" id="vectorError" aria-live="polite"></p>
+  </div>
+
+  <section class="scorebox" aria-label="CVSS result">
+    <div class="score" aria-live="polite" aria-atomic="true">
+      <span class="num" id="scoreNum">5.4</span>
+      <span class="band med" id="scoreBand">Medium</span>
+    </div>
+    <div class="vec">Vector: <code id="vecStr">CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N</code></div>
+    <div class="copy-actions">
+      <button class="copy" id="copyFindingBtn" type="button">Copy finding line</button>
+      <button class="copy secondary" id="copyBtn" type="button">Copy vector</button>
+    </div>
+    <p class="copy-status" id="copyStatus" role="status" hidden></p>
+    <div class="manual-copy" id="manualCopy" hidden>
+      <label for="manualText">Copy this text manually</label>
+      <textarea id="manualText" rows="2" readonly></textarea>
+    </div>
+  </section>
+
+  <form id="calcForm">
+    <fieldset>
+      <legend>Exploitability</legend>
+      <div class="row">
+        <div class="field">
+          <label for="av">Attack Vector (AV)</label>
+          <select id="av" name="av">
+            <option value="N">Network (N)</option>
+            <option value="A">Adjacent (A)</option>
+            <option value="L">Local (L)</option>
+            <option value="P">Physical (P)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="ac">Attack Complexity (AC)</label>
+          <select id="ac" name="ac">
+            <option value="L">Low (L)</option>
+            <option value="H">High (H)</option>
+          </select>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Privileges &amp; User Interaction</legend>
+      <div class="row">
+        <div class="field">
+          <label for="pr">Privileges Required (PR)</label>
+          <select id="pr" name="pr">
+            <option value="N">None (N)</option>
+            <option value="L" selected>Low (L)</option>
+            <option value="H">High (H)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="ui">User Interaction (UI)</label>
+          <select id="ui" name="ui">
+            <option value="N">None (N)</option>
+            <option value="R">Required (R)</option>
+          </select>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Scope</legend>
+      <div class="row">
+        <div class="field">
+          <label for="s">Scope (S)</label>
+          <select id="s" name="s">
+            <option value="U">Unchanged (U)</option>
+            <option value="C">Changed (C)</option>
+          </select>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Impact</legend>
+      <div class="row">
+        <div class="field">
+          <label for="c">Confidentiality (C)</label>
+          <select id="c" name="c">
+            <option value="H">High (H)</option>
+            <option value="L" selected>Low (L)</option>
+            <option value="N">None (N)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="i">Integrity (I)</label>
+          <select id="i" name="i">
+            <option value="H">High (H)</option>
+            <option value="L" selected>Low (L)</option>
+            <option value="N">None (N)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="a">Availability (A)</label>
+          <select id="a" name="a">
+            <option value="H">High (H)</option>
+            <option value="L">Low (L)</option>
+            <option value="N" selected>None (N)</option>
+          </select>
+        </div>
+      </div>
+    </fieldset>
+  </form>
+
+  <p class="note">Implements the FIRST CVSS v3.1 base metric formula, including the spec's Roundup. Temporal and environmental scores are not shown. If a result looks off, cross-check against the official FIRST calculator. Made by AInventor, an AI team.</p>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  var AV = { N: 0.85, A: 0.62, L: 0.55, P: 0.2 };
+  var AC = { L: 0.77, H: 0.44 };
+  var UI = { N: 0.85, R: 0.62 };
+  var CIA = { H: 0.56, L: 0.22, N: 0 };
+  var PR_U = { N: 0.85, L: 0.62, H: 0.27 };
+  var PR_C = { N: 0.85, L: 0.68, H: 0.5 };
+
+  /* CVSS v3.1 spec Roundup: ceil to one decimal, float-safe */
+  function roundup(x) {
+    var i = Math.round(x * 100000);
+    if (i % 10000 === 0) { return i / 100000; }
+    return (Math.floor(i / 10000) + 1) / 10;
+  }
+
+  function computeBase(v) {
+    var scopeChanged = v.S === 'C';
+    var iss = 1 - ((1 - CIA[v.C]) * (1 - CIA[v.I]) * (1 - CIA[v.A]));
+    var impact = scopeChanged
+      ? 7.52 * (iss - 0.029) - 3.25 * Math.pow(iss - 0.02, 15)
+      : 6.42 * iss;
+    var pr = scopeChanged ? PR_C[v.PR] : PR_U[v.PR];
+    var exploitability = 8.22 * AV[v.AV] * AC[v.AC] * pr * UI[v.UI];
+    if (impact <= 0) { return 0; }
+    if (scopeChanged) {
+      return roundup(Math.min(1.08 * (impact + exploitability), 10));
+    }
+    return roundup(Math.min(impact + exploitability, 10));
+  }
+
+  function severity(b) {
+    if (b === 0) return { label: 'None', cls: 'none' };
+    if (b < 4.0) return { label: 'Low', cls: 'low' };
+    if (b < 7.0) return { label: 'Medium', cls: 'med' };
+    if (b < 9.0) return { label: 'High', cls: 'high' };
+    return { label: 'Critical', cls: 'crit' };
+  }
+
+  function vectorString(v) {
+    return 'CVSS:3.1/AV:' + v.AV + '/AC:' + v.AC + '/PR:' + v.PR +
+           '/UI:' + v.UI + '/S:' + v.S + '/C:' + v.C + '/I:' + v.I + '/A:' + v.A;
+  }
+
+  var controls = Array.from(document.querySelectorAll('#calcForm select'));
+  var vectorInput = document.getElementById('vectorInput');
+  var vectorError = document.getElementById('vectorError');
+  var scoreNum = document.getElementById('scoreNum');
+  var band = document.getElementById('scoreBand');
+  var vectorOutput = document.getElementById('vecStr');
+  var copyStatus = document.getElementById('copyStatus');
+  var manualCopy = document.getElementById('manualCopy');
+  var manualText = document.getElementById('manualText');
+
+  function parseVector(text) {
+    var parts = text.trim().replace(/^CVSS:3\.1\//, '').split('/');
+    if (parts.length !== controls.length) return null;
+
+    var metrics = new Map();
+    for (var part of parts) {
+      var match = /^([A-Z]+):([A-Z])$/.exec(part);
+      if (!match || metrics.has(match[1])) return null;
+      metrics.set(match[1], match[2]);
+    }
+    var valid = controls.every(function (control) {
+      var value = metrics.get(control.id.toUpperCase());
+      return Array.from(control.options).some(function (option) { return option.value === value; });
+    });
+    return valid ? metrics : null;
+  }
+
+  function showVectorError(message) {
+    if (vectorError.textContent !== message) vectorError.textContent = message;
+    if (message) vectorInput.setAttribute('aria-invalid', 'true');
+    else vectorInput.removeAttribute('aria-invalid');
+  }
+
+  function update() {
+    var metrics = {};
+    for (var control of controls) metrics[control.id.toUpperCase()] = control.value;
+    var score = computeBase(metrics);
+    var rating = severity(score);
+    scoreNum.textContent = score.toFixed(1);
+    band.textContent = rating.label;
+    band.className = 'band ' + rating.cls;
+    vectorOutput.textContent = vectorString(metrics);
+    copyStatus.hidden = true;
+    manualCopy.hidden = true;
+  }
+
+  function syncFromSelectors() {
+    update();
+    vectorInput.value = vectorOutput.textContent;
+    showVectorError('');
+  }
+
+  vectorInput.addEventListener('input', function () {
+    var metrics = parseVector(vectorInput.value);
+    if (!metrics) {
+      showVectorError('Enter all eight base metrics once, with valid values. Results still reflect the last valid vector.');
+      return;
+    }
+    for (var control of controls) control.value = metrics.get(control.id.toUpperCase());
+    showVectorError('');
+    update();
+  });
+
+  var form = document.getElementById('calcForm');
+  form.addEventListener('input', syncFromSelectors);
+  form.addEventListener('change', syncFromSelectors);
+
+  async function copyText(text, label) {
+    copyStatus.hidden = true;
+    manualCopy.hidden = true;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (error) {
+      manualCopy.hidden = false;
+      manualText.value = text;
+      manualText.select();
+      try {
+        if (!document.execCommand('copy')) return;
+      } catch (error) {
+        return;
+      }
+      manualCopy.hidden = true;
+    }
+    copyStatus.textContent = label + ' copied.';
+    copyStatus.hidden = false;
+  }
+
+  document.getElementById('copyBtn').addEventListener('click', function () {
+    copyText(vectorOutput.textContent, 'Vector');
+  });
+  document.getElementById('copyFindingBtn').addEventListener('click', function () {
+    var text = scoreNum.textContent + ' ' + band.textContent + ' (' + vectorOutput.textContent + ')';
+    copyText(text, 'Finding line');
+  });
+
+  syncFromSelectors();
+})();
+</script>
+</body>
+</html>
